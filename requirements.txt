@@ -1,4 +1,4 @@
-# Semantic Kernel
+# Semantic Kernel core
 semantic-kernel>=1.0.0
 
 # MongoDB
@@ -20,3 +20,6 @@ python-dateutil>=2.8.2
 # Async Support
 asyncio>=3.4.3
 aiohttp>=3.9.0
+
+# NumPy for embeddings
+numpy>=1.24.0

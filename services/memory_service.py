@@ -2,22 +2,33 @@ from typing import List, Optional
 import logging
 
 from services.mongodb_service import MongoDBService
+from services.semantic_memory_service import SemanticMemoryService
 from models import ChatMessage, MessageRole
 
 logger = logging.getLogger(__name__)
 
 
 class MemoryService:
-    """Service quản lý memory của hệ thống bao gồm knowledge base và chat history"""
+    """
+    Service quản lý memory của hệ thống
+    - Chat history: Lưu trong MongoDB
+    - Knowledge base: Lưu trong Semantic Memory (Azure AI Search + Google Embeddings)
+    """
     
-    def __init__(self, mongodb_service: MongoDBService):
+    def __init__(
+        self,
+        mongodb_service: MongoDBService,
+        semantic_memory_service: SemanticMemoryService
+    ):
         """
         Khởi tạo Memory Service
         
         Args:
-            mongodb_service: MongoDB service instance
+            mongodb_service: MongoDB service instance (cho chat history)
+            semantic_memory_service: Semantic Memory service instance (cho knowledge base)
         """
         self.db = mongodb_service
+        self.semantic_memory = semantic_memory_service
     
     # ==================== CHAT CONTEXT ====================
     
@@ -75,65 +86,94 @@ class MemoryService:
             logger.error(f"Error getting formatted messages: {e}")
             return []
     
-    # ==================== KNOWLEDGE BASE ====================
+    # ==================== KNOWLEDGE BASE (SEMANTIC MEMORY) ====================
     
-    def get_user_context(self, user_id: str) -> str:
+    async def get_user_context(self, user_id: str, current_message: str = "") -> str:
         """
-        Lấy context từ kiến thức lịch sử của user
+        Lấy context từ kiến thức lịch sử của user (từ Semantic Memory)
         
         Args:
             user_id: ID của user
+            current_message: Tin nhắn hiện tại để tìm kiếm semantic
         
         Returns:
             String chứa kiến thức về user
         """
         try:
-            knowledge_items = self.db.get_user_knowledge(user_id, limit=10)
-            
-            if not knowledge_items:
-                return ""
-            
-            context = "User's previous information:\n" + "\n".join(f"- {item}" for item in knowledge_items)
-            return context
+            if current_message:
+                # Tìm kiếm semantic dựa trên message
+                return await self.semantic_memory.build_user_context(
+                    user_id=user_id,
+                    current_message=current_message,
+                    limit=5
+                )
+            else:
+                # Lấy tất cả knowledge
+                knowledge_items = await self.semantic_memory.get_all_user_knowledge(
+                    user_id=user_id,
+                    limit=5
+                )
+                
+                if not knowledge_items:
+                    return ""
+                
+                context = "User's previous information:\n" + "\n".join(f"- {item}" for item in knowledge_items)
+                return context
         except Exception as e:
             logger.error(f"Error getting user context: {e}")
             return ""
     
-    def get_system_context(self, category: Optional[str] = None) -> str:
+    async def get_system_context(
+        self,
+        current_message: str = "",
+        category: Optional[str] = None
+    ) -> str:
         """
-        Lấy context từ knowledge base hệ thống
+        Lấy context từ knowledge base hệ thống (từ Semantic Memory)
         
         Args:
+            current_message: Tin nhắn hiện tại để tìm kiếm semantic
             category: Category của knowledge (optional)
         
         Returns:
             String chứa kiến thức hệ thống
         """
         try:
-            knowledge_items = self.db.get_system_knowledge(category=category, limit=20)
-            
-            if not knowledge_items:
-                return ""
-            
-            context = "System Knowledge Base:\n" + "\n".join(f"- {item}" for item in knowledge_items)
-            return context
+            if current_message:
+                # Tìm kiếm semantic dựa trên message
+                return await self.semantic_memory.build_system_context(
+                    current_message=current_message,
+                    category=category,
+                    limit=5
+                )
+            else:
+                # Lấy tất cả system knowledge
+                knowledge_items = await self.semantic_memory.get_all_system_knowledge(limit=10)
+                
+                if not knowledge_items:
+                    return ""
+                
+                context = "System Knowledge Base:\n" + "\n".join(f"- {item}" for item in knowledge_items)
+                return context
         except Exception as e:
             logger.error(f"Error getting system context: {e}")
             return ""
     
-    def build_full_context(
+    async def build_full_context(
         self,
         user_id: str,
+        current_message: str,
         message_limit: int = 10,
         include_user_knowledge: bool = True,
         include_system_knowledge: bool = True,
         system_knowledge_category: Optional[str] = None
     ) -> str:
         """
-        Xây dựng full context bao gồm chat history, user knowledge và system knowledge
+        Xây dựng full context bao gồm chat history và semantic knowledge
         
         Args:
             user_id: ID của user
+            current_message: Tin nhắn hiện tại
             message_limit: Số lượng tin nhắn gần nhất
             include_user_knowledge: Có include kiến thức user không
             include_system_knowledge: Có include kiến thức hệ thống không
@@ -144,17 +184,18 @@ class MemoryService:
         """
         context_parts = []
         
-        # System knowledge
-        if include_system_knowledge:
-            system_context = self.get_system_context(system_knowledge_category)
-            if system_context:
-                context_parts.append(system_context)
-        
-        # User knowledge
-        if include_user_knowledge:
-            user_context = self.get_user_context(user_id)
-            if user_context:
-                context_parts.append(user_context)
+        # Semantic knowledge (based on current message)
+        if include_system_knowledge or include_user_knowledge:
+            semantic_context = await self.semantic_memory.build_full_context(
+                user_id=user_id,
+                current_message=current_message,
+                include_system=include_system_knowledge,
+                include_user=include_user_knowledge,
+                system_category=system_knowledge_category,
+                limit=5
+            )
+            if semantic_context:
+                context_parts.append(semantic_context)
         
         # Chat history
         chat_context = self.get_conversation_context(user_id, message_limit)
@@ -166,19 +207,54 @@ class MemoryService:
     # ==================== SAVE OPERATIONS ====================
     
     def save_user_message(self, user_id: str, content: str) -> bool:
-        """Lưu tin nhắn của user"""
+        """Lưu tin nhắn của user (vào MongoDB)"""
         message = ChatMessage(role=MessageRole.USER, content=content)
         return self.db.add_message_to_history(user_id, message)
     
     def save_assistant_message(self, user_id: str, content: str) -> bool:
-        """Lưu tin nhắn của assistant"""
+        """Lưu tin nhắn của assistant (vào MongoDB)"""
         message = ChatMessage(role=MessageRole.ASSISTANT, content=content)
         return self.db.add_message_to_history(user_id, message)
     
-    def save_user_knowledge(self, user_id: str, knowledge: str) -> bool:
-        """Lưu kiến thức về user"""
-        return self.db.save_user_knowledge(user_id, knowledge)
+    async def save_user_knowledge(
+        self,
+        user_id: str,
+        knowledge: str,
+        category: Optional[str] = None
+    ) -> str:
+        """
+        Lưu kiến thức về user (vào Semantic Memory)
+        
+        Args:
+            user_id: ID của user
+            knowledge: Nội dung kiến thức
+            category: Category (optional)
+        
+        Returns:
+            Memory ID
+        """
+        return await self.semantic_memory.save_user_knowledge(
+            user_id=user_id,
+            knowledge=knowledge,
+            category=category
+        )
     
-    def save_system_knowledge(self, knowledge: str, category: str) -> bool:
-        """Lưu kiến thức hệ thống"""
-        return self.db.save_system_knowledge(knowledge, category)
+    async def save_system_knowledge(
+        self,
+        knowledge: str,
+        category: str
+    ) -> str:
+        """
+        Lưu kiến thức hệ thống (vào Semantic Memory)
+        
+        Args:
+            knowledge: Nội dung kiến thức
+            category: Category
+        
+        Returns:
+            Memory ID
+        """
+        return await self.semantic_memory.save_system_knowledge(
+            knowledge=knowledge,
+            category=category
+        )

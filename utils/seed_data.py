@@ -162,39 +162,9 @@ def seed_products(db: MongoDBService):
             logger.warning(f"Product {product.name} might already exist: {e}")
 
 
-def seed_knowledge_base(db: MongoDBService):
-    """Tạo dữ liệu knowledge base mẫu"""
-    
-    # System knowledge
-    system_knowledge = [
-        ("Chúng tôi là cửa hàng công nghệ hàng đầu Việt Nam, chuyên cung cấp các sản phẩm điện tử chính hãng.", "general"),
-        ("Chính sách bảo hành: 12 tháng cho điện thoại, 24 tháng cho laptop.", "policy"),
-        ("Miễn phí giao hàng toàn quốc cho đơn hàng trên 5 triệu đồng.", "shipping"),
-        ("Hỗ trợ trả góp 0% lãi suất qua thẻ tín dụng.", "payment"),
-        ("Đổi trả trong 7 ngày nếu sản phẩm có lỗi từ nhà sản xuất.", "policy"),
-    ]
-    
-    for knowledge, category in system_knowledge:
-        try:
-            db.save_system_knowledge(knowledge, category)
-            logger.info(f"Added system knowledge: {category}")
-        except Exception as e:
-            logger.warning(f"Error adding system knowledge: {e}")
-    
-    # User knowledge examples
-    user_knowledge = [
-        ("user_001", "Khách hàng quan tâm đến iPhone và MacBook"),
-        ("user_001", "Đã mua iPhone 14 Pro vào tháng trước"),
-        ("user_002", "Thích sản phẩm Samsung, đặc biệt là dòng Galaxy S"),
-        ("user_003", "Đang tìm laptop cho công việc lập trình"),
-    ]
-    
-    for user_id, knowledge in user_knowledge:
-        try:
-            db.save_user_knowledge(user_id, knowledge)
-            logger.info(f"Added user knowledge for: {user_id}")
-        except Exception as e:
-            logger.warning(f"Error adding user knowledge: {e}")
+# NOTE: Knowledge base seeding has been migrated to seed_semantic_memory.py
+# This now uses vector embeddings with ChromaDB for semantic search
+# To seed knowledge base, run: python utils/seed_semantic_memory.py
 
 
 def main():
@@ -211,9 +181,10 @@ def main():
         # Seed data
         seed_users(db)
         seed_products(db)
-        seed_knowledge_base(db)
+        # Note: Knowledge base seeding moved to seed_semantic_memory.py
         
         logger.info("Data seeding completed successfully!")
+        logger.info("To seed knowledge base, run: python utils/seed_semantic_memory.py")
     
     except Exception as e:
         logger.error(f"Error during seeding: {e}", exc_info=True)

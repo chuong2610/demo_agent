@@ -24,6 +24,11 @@ class Config:
     MAX_TOKENS = int(os.getenv("MAX_TOKENS", "2048"))
     TEMPERATURE = float(os.getenv("TEMPERATURE", "0.7"))
     
+    # Semantic Memory Settings - In-Memory (VolatileMemoryStore)
+    EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "models/embedding-001")  # Google embedding model
+    MEMORY_COLLECTION = os.getenv("MEMORY_COLLECTION", "knowledge_base")
+    MEMORY_RELEVANCE_SCORE = float(os.getenv("MEMORY_RELEVANCE_SCORE", "0.7"))
+    
     # Logging
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
     

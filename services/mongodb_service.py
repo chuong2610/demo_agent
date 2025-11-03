@@ -1,4 +1,4 @@
-from typing import List, Optional, Dict, Any
+from typing import List, Optional
 from pymongo import MongoClient
 from pymongo.database import Database 
 from pymongo.collection import Collection 
@@ -24,11 +24,10 @@ class MongoDBService:
         self.client: MongoClient = MongoClient(connection_string)
         self.db: Database = self.client[database_name]
         
-        # Collections
+        # Collections (Knowledge base đã chuyển sang Semantic Memory)
         self.users_collection: Collection = self.db["users"]
         self.chat_histories_collection: Collection = self.db["chat_histories"]
         self.products_collection: Collection = self.db["products"]
-        self.knowledge_base_collection: Collection = self.db["knowledge_base"]
         
         # Tạo indexes
         self._create_indexes()
@@ -39,7 +38,6 @@ class MongoDBService:
         self.chat_histories_collection.create_index("user_id", unique=True)
         self.products_collection.create_index("product_id", unique=True)
         self.products_collection.create_index("category")
-        self.knowledge_base_collection.create_index("user_id")
     
     # ==================== USER OPERATIONS ====================
     
@@ -188,62 +186,9 @@ class MongoDBService:
         return self.search_products(category=category, limit=limit)
     
     # ==================== KNOWLEDGE BASE OPERATIONS ====================
-    
-    def save_user_knowledge(self, user_id: str, knowledge: str, metadata: Optional[Dict[str, Any]] = None) -> bool:
-        """Lưu kiến thức của user vào knowledge base"""
-        try:
-            document = {
-                "user_id": user_id,
-                "knowledge": knowledge,
-                "metadata": metadata or {},
-                "created_at": datetime.utcnow()
-            }
-            self.knowledge_base_collection.insert_one(document)
-            return True
-        except Exception as e:
-            logger.error(f"Error saving user knowledge: {e}")
-            return False
-    
-    def get_user_knowledge(self, user_id: str, limit: int = 10) -> List[str]:
-        """Lấy kiến thức của user từ knowledge base"""
-        try:
-            cursor = self.knowledge_base_collection.find(
-                {"user_id": user_id}
-            ).sort("created_at", -1).limit(limit)
-            
-            return [doc["knowledge"] for doc in cursor]
-        except Exception as e:
-            logger.error(f"Error getting user knowledge: {e}")
-            return []
-    
-    def save_system_knowledge(self, knowledge: str, category: str, metadata: Optional[Dict[str, Any]] = None) -> bool:
-        """Lưu kiến thức hệ thống vào knowledge base"""
-        try:
-            document = {
-                "user_id": "system",
-                "category": category,
-                "knowledge": knowledge,
-                "metadata": metadata or {},
-                "created_at": datetime.utcnow()
-            }
-            self.knowledge_base_collection.insert_one(document)
-            return True
-        except Exception as e:
-            logger.error(f"Error saving system knowledge: {e}")
-            return False
-    
-    def get_system_knowledge(self, category: Optional[str] = None, limit: int = 10) -> List[str]:
-        """Lấy kiến thức hệ thống"""
-        try:
-            filters = {"user_id": "system"}
-            if category:
-                filters["category"] = category
-            
-            cursor = self.knowledge_base_collection.find(filters).limit(limit)
-            return [doc["knowledge"] for doc in cursor]
-        except Exception as e:
-            logger.error(f"Error getting system knowledge: {e}")
-            return []
+    # NOTE: Knowledge base operations have been migrated to SemanticMemoryService
+    # This service now uses vector embeddings with ChromaDB for semantic search
+    # See: services/semantic_memory_service.py
     
     def close(self):
         """Đóng kết nối MongoDB"""
